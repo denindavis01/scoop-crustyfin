@@ -1,0 +1,86 @@
+name: Test and update
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+
+permissions:
+  contents: read
+
+concurrency: update
+
+jobs:
+  check:
+    name: Look for a new release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.look.outputs.version }}
+      changed: ${{ steps.look.outputs.changed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/denindavis01/CrustyFin/releases/latest --jq .tag_name)
+          bash update.sh "${tag#v}"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          if git diff --quiet; then changed=false; else changed=true; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "Latest: $tag, changed: $changed"
+
+  test:
+    name: Install and uninstall
+    needs: check
+    if: github.event_name != 'schedule' || needs.check.outputs.changed == 'true'
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - shell: bash
+        run: bash update.sh "$VERSION"
+      - name: Install Scoop
+        shell: pwsh
+        run: |
+          Invoke-RestMethod https://get.scoop.sh -OutFile "$env:RUNNER_TEMP\install.ps1"
+          & "$env:RUNNER_TEMP\install.ps1" -RunAsAdmin
+          Join-Path $HOME scoop\shims >> $env:GITHUB_PATH
+      - name: Install and uninstall CrustyFin
+        shell: pwsh
+        run: |
+          $app = Join-Path $HOME scoop\apps\crustyfin
+          $shortcut = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs\Scoop Apps\CrustyFin.lnk'
+          scoop install (Resolve-Path bucket\crustyfin.json).Path
+          foreach ($file in 'CrustyFin.exe', 'mpv.exe', 'libmpv-2.dll') {
+            if (-not (Test-Path "$app\current\$file")) { throw "$file wasn't installed" }
+          }
+          if (-not (Test-Path "$app\$env:VERSION")) { throw "Version $env:VERSION wasn't installed" }
+          if (-not (Test-Path $shortcut)) { throw 'No Start menu entry' }
+          scoop uninstall crustyfin
+          if ((Test-Path $app) -or (Test-Path $shortcut)) { throw 'Something was left behind' }
+
+  publish:
+    name: Publish the new version
+    needs: [check, test]
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          bash update.sh "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Update CrustyFin to $VERSION"
+          git push

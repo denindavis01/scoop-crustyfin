@@ -1,0 +1,29 @@
+{
+    "version": "1.0.0",
+    "description": "Fast native Jellyfin client with a built-in mpv player",
+    "homepage": "https://github.com/denindavis01/CrustyFin",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/denindavis01/CrustyFin/releases/download/v1.0.0/CrustyFin-windows-x86_64.zip",
+            "hash": "0ec470b97bc2803b136d7aedff1be8c2eb9fb820842e4bfd8375fcf90d0def7a"
+        }
+    },
+    "shortcuts": [
+        [
+            "CrustyFin.exe",
+            "CrustyFin"
+        ]
+    ],
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/denindavis01/CrustyFin/releases/download/v$version/CrustyFin-windows-x86_64.zip",
+                "hash": {
+                    "url": "$baseurl/SHA256SUMS.txt"
+                }
+            }
+        }
+    }
+}
